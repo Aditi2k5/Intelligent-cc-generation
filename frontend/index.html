@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/src/sound-control.css" />
     <link rel="stylesheet" href="/src/backend.css" />
     <link rel="stylesheet" href="/src/guess-review.css" />
+    <link rel="stylesheet" href="/src/animations.css" />
     <link rel="stylesheet" href="/src/settings.css" />
   </head>
   <body>
@@ -131,6 +132,7 @@
           <div><h2>Captions &amp; interactive report</h2><p>Left: the current SRT file. Right: fill in the blanks the model wasn't confident about — final captions are locked, blanks are editable.</p></div>
           <div class="report-heading-actions">
             <label class="search">⌕ <input id="searchInput" type="search" placeholder="Search captions" /></label>
+            <button id="bulkDeleteBtn" class="outline-button hidden" type="button">Delete selected</button>
             <a id="srtDownload" class="outline-button" href="#" download>↓ Download .SRT</a>
           </div>
         </div>
@@ -233,5 +235,6 @@
     </script>
     <script type="module" src="/src/main.js"></script>
     <script type="module" src="/src/settings.js"></script>
+      <script type="module" src="/src/animations.js"></script>
   </body>
 </html>

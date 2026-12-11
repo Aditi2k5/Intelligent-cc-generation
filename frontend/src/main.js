@@ -17,7 +17,7 @@ const state={jobId:null,timeline:[]};
 function renderSrtList(items){
   srtList.innerHTML=items.map(item=>{
     const blank=item.is_guess;
-    return`<div class="srt-row${blank?' is-blank':''}" data-id="${item.id}" data-search="${item.caption} ${(item.families||[]).join(' ')}"><img src="${item.frame_url}" alt="" loading="lazy"/><div><time>${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</time><div class="srt-caption">${blank?'<em>— blank, not yet filled in —</em>':item.caption}</div></div></div>`
+    return`<div class="srt-row${blank?' is-blank':''}" data-id="${item.id}" data-search="${item.caption}"><img src="${item.frame_url}" alt="" loading="lazy"/><div data-seek="${item.start_sec}"><time>${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</time><div class="srt-caption">${blank?'<em>— blank, not yet filled in —</em>':item.caption}</div></div></div>`
   }).join('');
 }
 
@@ -26,11 +26,11 @@ function renderReportList(items){
     if(item.is_guess){
       // A blank: always shown as an editable field, since it inherently
       // needs input — no separate "click to edit" step for these.
-      return`<article class="report-row is-blank glass" data-id="${item.id}" data-search="${item.caption} ${(item.families||[]).join(' ')}"><time>${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</time><div class="blank-label">Blank — model wasn't confident here</div><textarea rows="2" placeholder="Type the correct caption…" data-blank-input="${item.id}"></textarea><div class="report-row-actions"><button class="row-action-button save-blank" data-save-blank="${item.id}" type="button">Save &amp; next blank →</button><button class="row-action-button delete-btn" data-delete="${item.id}" type="button">🗑 Not needed</button></div></article>`;
+      return`<article class="report-row is-blank glass" data-id="${item.id}" data-search="${item.caption} ${(item.families||[]).join(' ')}"><label class="select-label"><input class="caption-select" type="checkbox" data-select="${item.id}"/> Select</label><button class="timestamp-link" data-seek="${item.start_sec}" type="button">${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</button><div class="blank-label">Blank — model wasn't confident here</div><textarea rows="2" placeholder="Type the correct caption…" data-edit-input="${item.id}"></textarea><div class="caption-audio"><button class="row-action-button play-moment" data-play-moment="${item.id}" type="button">▶ Play audio moment</button></div><div class="report-row-actions"><button class="row-action-button save-blank" data-save-blank="${item.id}" type="button">Save &amp; next blank →</button></div></article>`;
     }
     // A confident, final caption: read-only, no edit control — deletable
     // only, since editing final captions isn't allowed from here.
-    return`<article class="report-row glass" data-id="${item.id}" data-search="${item.caption} ${(item.families||[]).join(' ')}"><time>${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</time><div class="report-caption-row"><h3>${item.caption}</h3><div class="report-row-actions"><button class="row-action-button delete-btn" data-delete="${item.id}" type="button">🗑 Delete</button></div></div></article>`;
+    return`<article class="report-row glass" data-id="${item.id}" data-search="${item.caption} ${(item.families||[]).join(' ')}"><label class="select-label"><input class="caption-select" type="checkbox" data-select="${item.id}"/> Select</label><button class="timestamp-link" data-seek="${item.start_sec}" type="button">${formatTime(item.start_sec)} — ${formatTime(item.end_sec)}</button><div class="report-caption-row"><textarea rows="2" data-edit-input="${item.id}">${item.caption}</textarea><div class="report-row-actions"><button class="row-action-button save-edit" data-save-edit="${item.id}" type="button">Save edit</button></div></div><div class="caption-audio"><button class="row-action-button play-moment" data-play-moment="${item.id}" type="button">▶ Play audio moment</button></div></article>`;
   }).join('');
   updateFinalizeBar();
 }
@@ -39,6 +39,8 @@ function renderBoth(){
   renderSrtList(state.timeline);
   renderReportList(state.timeline);
 }
+
+srtList.addEventListener('click',e=>{const seek=e.target.closest('[data-seek]');if(seek)seekVideo(Number(seek.dataset.seek));});
 
 function updateFinalizeBar(){
   const remaining=state.timeline.filter(t=>t.is_guess).length;
@@ -69,10 +71,16 @@ function focusNextBlank(afterId){
 }
 
 reportList.addEventListener('click',async e=>{
+  const seek=e.target.closest('[data-seek]');
+  if(seek){seekVideo(Number(seek.dataset.seek));return}
+  const play=e.target.closest('[data-play-moment]');
+  if(play){const item=state.timeline.find(t=>t.id===Number(play.dataset.playMoment));if(item)playAudioMoment(item);return}
+  const edit=e.target.closest('[data-save-edit]');
+  if(edit){const id=Number(edit.dataset.saveEdit),box=document.querySelector(`[data-edit-input="${id}"]`);if(!box?.value.trim())return;try{const result=await patchCaption(id,box.value.trim());const item=state.timeline.find(t=>t.id===id);if(item)item.caption=result.caption;renderBoth()}catch(error){alert(error.message)}return}
   const saveBlank=e.target.closest('[data-save-blank]');
   if(saveBlank){
     const id=Number(saveBlank.dataset.saveBlank);
-    const box=document.querySelector(`[data-blank-input="${id}"]`);
+    const box=document.querySelector(`[data-edit-input="${id}"]`);
     const newText=box.value.trim();
     if(!newText){box.focus();return}
     saveBlank.disabled=true;saveBlank.textContent='Saving…';
@@ -102,6 +110,41 @@ reportList.addEventListener('click',async e=>{
       alert(error.message);
     }
   }
+});
+
+function seekVideo(seconds){
+  const jump=()=>{resultVideo.currentTime=Math.max(0,Number(seconds));resultVideo.play().catch(()=>{});};
+  if(resultVideo.readyState>=1) jump(); else resultVideo.addEventListener('loadedmetadata',jump,{once:true});
+}
+
+let momentStopTimer;
+function playAudioMoment(item){
+  clearTimeout(momentStopTimer);
+  seekVideo(item.start_sec);
+  const duration=Math.max(0.5,Number(item.end_sec)-Number(item.start_sec));
+  momentStopTimer=setTimeout(()=>resultVideo.pause(),duration*1000);
+}
+
+document.querySelector('#bulkDeleteBtn')?.addEventListener('click',async()=>{
+  const ids=[...document.querySelectorAll('.caption-select:checked')].map(input=>Number(input.dataset.select));
+  if(!ids.length)return;
+  if(!confirm(`Delete ${ids.length} selected caption(s)?`))return;
+  const bulk=document.querySelector('#bulkDeleteBtn');
+  bulk.disabled=true;
+  const done=[];
+  try{
+    for(const id of ids){await deleteCaptionRequest(id);done.push(id);}
+  }catch(error){alert(error.message);}
+  state.timeline=state.timeline.filter(item=>!done.includes(item.id));
+  renderBoth();
+  bulk.disabled=false;bulk.classList.add('hidden');bulk.textContent='Delete selected';
+});
+document.addEventListener('change',e=>{
+  if(!e.target.matches('.caption-select'))return;
+  const selected=document.querySelectorAll('.caption-select:checked').length;
+  const bulk=document.querySelector('#bulkDeleteBtn');if(!bulk)return;
+  bulk.classList.toggle('hidden',selected===0);
+  bulk.textContent=`Delete selected${selected?` (${selected})`:''}`;
 });
 
 // ---- Finalize: any blank nobody filled in gets dropped entirely from
@@ -146,3 +189,13 @@ document.querySelector('#searchInput').addEventListener('input',e=>{
   document.querySelectorAll('.srt-row,.report-row').forEach(row=>row.classList.toggle('filtered',!row.dataset.search.toLowerCase().includes(q)&&!row.textContent.toLowerCase().includes(q)))
 });
 const soundToggle=document.querySelector('#soundToggle');function updateSoundLabel(){const enabled=!resultVideo.muted&&resultVideo.volume>0;soundToggle.textContent=enabled?'◖)) Sound on':'◖× Sound off';soundToggle.classList.toggle('is-muted',!enabled)}soundToggle.addEventListener('click',()=>{resultVideo.muted=!resultVideo.muted;if(!resultVideo.muted&&resultVideo.volume===0)resultVideo.volume=1;updateSoundLabel()});resultVideo.addEventListener('volumechange',updateSoundLabel);
+
+const themeToggle=document.querySelector('#themeToggle');
+function applyTheme(theme){document.documentElement.dataset.theme=theme;localStorage.setItem('planetread-theme',theme);if(themeToggle)themeToggle.textContent=theme==='dark'?'☀ Light mode':'☾ Dark mode'}
+applyTheme(localStorage.getItem('planetread-theme')||'light');
+themeToggle?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
+
+const howPage=document.querySelector('#howPage');
+function showHowPage(show){document.querySelectorAll('.primary-view').forEach(node=>node.classList.toggle('hidden',show));howPage?.classList.toggle('hidden',!show);window.scrollTo({top:0,behavior:'smooth'});}
+document.querySelector('#howItWorksButton')?.addEventListener('click',()=>showHowPage(true));
+document.querySelector('#backToStudio')?.addEventListener('click',()=>showHowPage(false));

@@ -29,3 +29,21 @@ Thumbs.db
 *.env
 # Packed models (python tools/pack_models.py), ~1 GB
 /models/
+
+# Secrets
+.env
+.env.*
+!backend/.env.example
+
+# Pipeline outputs, input videos and runtime job data (large, do not commit)
+/data/
+/results_v*/
+/backend_data/
+*.wav
+
+# Node dependencies (restored by npm ci)
+node_modules/
+
+# macOS junk
+.DS_Store
+Icon?
